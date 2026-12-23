@@ -74,3 +74,12 @@ Volume cycles through off, low, normal and high. Hold the game Reset button alon
 ## Verification and credits
 
 Both profiles were cross-compiled for ESP32-S3 on Windows. The standalone images have not been play-tested on hardware. See [source credits and usage terms](NOTICE.md) and the [dependency lock](https://github.com/mike84/esp32-arcade-platform/blob/2a8aa0717eb95d573542c16a35d4150366a2a5af/sources.json). Keep your game files and generated outputs private.
+
+### Asterix depth test
+
+The renderer tracks sprite priority independently of tile priority. Run this check from the repository root with Zig after preparing Asterix. It uses synthetic graphics to check overlapping sprites, clipping, transparency, shadows and the HUD.
+
+~~~powershell
+zig cc -O2 -Ibuild/asterix/components/konami tests/asterix_depth.c video.c -o build/asterix-depth.exe
+./build/asterix-depth.exe
+~~~

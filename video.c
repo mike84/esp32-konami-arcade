@@ -12,6 +12,12 @@ static uint16_t *screen;
 DRAM_ATTR
 #endif
 static uint32_t spreadbits[256],blank[1024];
+// K053245 draws front to back. Tile pixels set a priority ceiling, then
+// the first solid object pixel claims the position even behind a tile.
+// The component linker puts this 63 KiB buffer in external RAM.
+static byte coverage[W*H];
+enum { CLAIMED=0x40, SHADED=0x80, NO_TILE=63 };
+static int object_priority;
 static inline uint32_t sprite_row(const byte *p){
     return spreadbits[p[0]]|(spreadbits[p[1]]<<1)|(spreadbits[p[2]]<<2)|(spreadbits[p[3]]<<3);
 }
@@ -85,10 +91,26 @@ static void cell(int x,int y,int w,int h,int fx,int fy,int id,int base,int shado
             int u=((i*dx)>>12)^(fx?15:0);
 #if ASTERIX
             int pen=((u&8?right:left)>>((u&7)*4))&15;
+            if(!pen)continue;
+            byte *mark=coverage+((y+j)*W+x+i);
+            unsigned front=*mark;
+            if(front==CLAIMED)continue;
+            if(shadow&&pen==15){
+                // Normal shadows darken scenery once and allow a solid
+                // sprite behind them to replace the shaded background.
+                if(!(front&SHADED)&&object_priority<=front){
+                    unsigned rgb=__builtin_bswap16(dst[x+i]);
+                    dst[x+i]=__builtin_bswap16((rgb&0xf7de)>>1);
+                    *mark=front|SHADED;
+                }
+            }else{
+                *mark=CLAIMED;
+                if(object_priority<=(front&63))dst[x+i]=colours[base*16+pen];
+            }
 #else
             int pen=(p[TURTLES?((u&7)/2+(u&8)*4):((u>>1)^1)]>>((u&1)?0:4))&15;
-#endif
             if(pen)dst[x+i]=shadow&&pen==15?((dst[x+i]&0xdef7)>>1):colours[base*16+pen];
+#endif
         }
     }
 }

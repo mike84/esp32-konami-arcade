@@ -1,6 +1,6 @@
 // K056832 tile pages and buffered K053245 objects for the AAD board.
 static inline unsigned tr(int i){return be(tile_regs+2*i);}
-static void plane(int n,int base){
+static void plane(int n,int base,int limit){
     int row=(tr(8+n)>>3)&3,col=(tr(12+n)>>3)&3;
     int rows=(tr(8+n)&3)+1,cols=(tr(12+n)&3)+1;
     int mode=(tr(5)>>(2*n))&3;
@@ -30,8 +30,9 @@ static void plane(int n,int base){
                 uint32_t bits=*(const uint32_t*)p;
                 if(!bits)continue;
                 uint16_t *dst=screen+(y+j)*W;
+                byte *mask=coverage+(y+j)*W;
                 if(x>=0&&x<=W-8){
-                    #define DOT(i,b) do{unsigned v=(bits>>(b))&15;if(v)dst[x+i]=pal[v];}while(0)
+                    #define DOT(i,b) do{unsigned v=(bits>>(b))&15;if(v){dst[x+i]=pal[v];if(limit>=0)mask[x+i]=limit;}}while(0)
                     if(code&4096){
                         DOT(0,16);DOT(1,20);DOT(2,24);DOT(3,28);
                         DOT(4,0);DOT(5,4);DOT(6,8);DOT(7,12);
@@ -45,19 +46,19 @@ static void plane(int n,int base){
                 for(int k=x<0?-x:0;k<8&&k+x<W;k++){
                     int u=k^((code&4096)?7:0);
                     int pen=(p[(u>>1)^1]>>(u&1?0:4))&15;
-                    if(pen)dst[x+k]=pal[pen];
+                    if(pen){dst[x+k]=pal[pen];if(limit>=0)mask[x+k]=limit;}
                 }
             }
         }
         y+=count;
     }
 }
-static void objects_between(int lo,int hi){
+static void draw_objects(void){
     for(int i=127;i>=0;i--){
         if(order[i]<0)continue;
         const byte *p=sprites+4096+order[i];
-        int c=be(p+12),pri=(c&224)>>2;
-        if(pri<=lo||pri>hi)continue;
+        int c=be(p+12);
+        object_priority=(c&224)>>2;
         int raw=be(p+2);
         int id=(raw&0xfe1)|((raw&16)>>2)|((raw&8)<<1)|((raw&4)>>1)|((raw&2)<<2);
         id|=((spritebank>>(3*((raw>>12)&3)))&7)<<12;
@@ -95,11 +96,19 @@ void render(uint16_t *dst){
         int t=layers[i];layers[i]=layers[j];layers[j]=t;
     }
     for(int i=0;i<W*H;i++)dst[i]=colours[0];
-    int last=64;
+    // The object's colour bits govern tile occlusion only. Sprite order
+    // comes from the independent seven-bit Z code across all tile layers.
+    int maxpri=0;
+    for(int i=0;i<128;i++)if(order[i]>=0){
+        int p=(sprites[4096+order[i]+13]&224)>>2;
+        if(p>maxpri)maxpri=p;
+    }
+    memset(coverage,NO_TILE,sizeof coverage);
     for(int i=0;i<3;i++){
         int n=layers[i];
-        objects_between(priority[n],last);plane(n,base[n]);last=priority[n];
+        // Skip priority writes on layers behind every active sprite.
+        plane(n,base[n],priority[n]<maxpri?priority[n]:-1);
     }
-    objects_between(-1,last);
-    plane(2,base[2]);
+    draw_objects();
+    plane(2,base[2],-1);
 }
